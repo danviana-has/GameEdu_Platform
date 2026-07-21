@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GameEdu Universe v9.0 - Complete Edition</title>
+    <title>GameEdu Universe v10.0 - Corporate Auth</title>
     <style id="ctage-theme">
         :root {
             --primary-bg: #46178f;    /* Roxo Escuro */
@@ -35,9 +35,9 @@
         .screen { display: none; width: 100%; flex-direction: column; }
         .active { display: flex; }
 
-        /* TELA DE AUTH COM ABAS */
+        /* TELA DE AUTH COM ABAS E CÓDIGO DE VERIFICAÇÃO */
         #screen-auth { position: fixed; inset: 0; background: var(--primary-bg); display: flex; align-items: center; justify-content: center; z-index: 5000; }
-        .auth-box { background: white; padding: 35px; border-radius: 25px; box-shadow: 0 15px 35px rgba(0,0,0,0.4); text-align: center; width: 380px; }
+        .auth-box { background: white; padding: 35px; border-radius: 25px; box-shadow: 0 15px 35px rgba(0,0,0,0.4); text-align: center; width: 400px; }
         
         .auth-tabs { display: flex; margin-bottom: 20px; border-bottom: 2px solid #eee; }
         .auth-tab-btn { flex: 1; padding: 10px; border: none; background: none; font-weight: bold; font-size: 16px; cursor: pointer; color: #888; transition: 0.3s; }
@@ -64,32 +64,48 @@
         .quiz-card { background: white; padding: 20px; border-radius: 15px; text-align: center; cursor: pointer; border-bottom: 4px solid #ddd; transition: 0.3s; }
         .quiz-card:hover { transform: translateY(-5px); border-color: var(--accent); }
         #chat-box { flex: 1; background: #f8f9fa; border-radius: 12px; padding: 10px; overflow-y: auto; font-size: 14px; border: 1px solid #eee; margin-bottom: 10px; }
+
+        .domain-notice { font-size: 11px; color: #777; margin-top: -5px; margin-bottom: 10px; text-align: left; }
     </style>
 </head>
 <body>
 
-    <!-- LOGIN / CADASTRO COM ABAS -->
+    <!-- LOGIN / CADASTRO / VERIFICAÇÃO CORPORATIVA -->
     <div id="screen-auth" class="screen active">
         <div class="auth-box">
-            <h1 style="color: var(--primary-bg); margin: 0 0 15px 0;">GameEdu</h1>
+            <h1 style="color: var(--primary-bg); margin: 0 0 5px 0;">GameEdu</h1>
+            <p style="font-size: 12px; color: #666; margin-bottom: 15px;">Acesso Corporativo GM Corporation</p>
             
-            <div class="auth-tabs">
-                <button class="auth-tab-btn active" onclick="switchAuthTab('login')">Entrar</button>
-                <button class="auth-tab-btn" onclick="switchAuthTab('register')">Criar Conta</button>
+            <div id="auth-main-wrapper">
+                <div class="auth-tabs">
+                    <button class="auth-tab-btn active" onclick="switchAuthTab('login')">Entrar</button>
+                    <button class="auth-tab-btn" onclick="switchAuthTab('register')">Criar Conta</button>
+                </div>
+
+                <!-- FORMULÁRIO DE ENTRAR -->
+                <div id="form-login" class="auth-form active">
+                    <input type="email" id="login-email" placeholder="nome@email.gmcorporation.com.br">
+                    <div class="domain-notice">* Requer e-mail do provedor corporativo</div>
+                    <input type="password" id="login-password" placeholder="Sua Senha">
+                    <button class="btn-p" onclick="handleLogin()">ENTRAR</button>
+                </div>
+
+                <!-- FORMULÁRIO DE CRIAR CONTA -->
+                <div id="form-register" class="auth-form">
+                    <input type="email" id="reg-email" placeholder="nome@email.gmcorporation.com.br">
+                    <div class="domain-notice">* Apenas e-mails @email.gmcorporation.com.br</div>
+                    <input type="password" id="reg-password" placeholder="Senha (mín. 6 caracteres)">
+                    <button class="btn-p" style="background: var(--correct);" onclick="handleRegister()">ENVIAR CÓDIGO DE VERIFICAÇÃO</button>
+                </div>
             </div>
 
-            <!-- FORMULÁRIO DE ENTRAR -->
-            <div id="form-login" class="auth-form active">
-                <input type="email" id="login-email" placeholder="Seu E-mail">
-                <input type="password" id="login-password" placeholder="Sua Senha">
-                <button class="btn-p" onclick="handleLogin()">ENTRAR</button>
-            </div>
-
-            <!-- FORMULÁRIO DE CRIAR CONTA -->
-            <div id="form-register" class="auth-form">
-                <input type="email" id="reg-email" placeholder="E-mail para Cadastro">
-                <input type="password" id="reg-password" placeholder="Senha (mín. 6 caracteres)">
-                <button class="btn-p" style="background: var(--correct);" onclick="handleRegister()">CRIAR CONTA</button>
+            <!-- FORMULÁRIO DE CÓDIGO DE VERIFICAÇÃO (INICIALMENTE ESCONDIDO) -->
+            <div id="form-verify-code" class="auth-form">
+                <h3>📧 Verificação de E-mail</h3>
+                <p style="font-size: 13px; color: #555;">Enviamos um código com letras e números para <b id="verify-email-display"></b>. Digite-o abaixo:</p>
+                <input type="text" id="verify-code-input" placeholder="Ex: A8X9K2" style="font-size: 20px; letter-spacing: 4px; text-align: center; text-transform: uppercase;">
+                <button class="btn-p" style="background: var(--correct);" onclick="confirmVerificationCode()">CONFIRMAR E CADASTRAR</button>
+                <button onclick="cancelVerification()" style="background:none; border:none; color:#777; margin-top:10px; cursor:pointer; font-size:12px;">Voltar/Cancelar</button>
             </div>
 
             <div id="auth-error" style="color: #e21b3c; margin-top: 15px; font-size: 13px; font-weight: bold;"></div>
@@ -203,6 +219,55 @@
         const db = getDatabase(app);
 
         let user = null; let userData = null; let library = {}; let activeQuiz = null;
+        
+        // Variaveis de fluxo de verificação
+        let pendingRegistration = { email: "", password: "", code: "" };
+
+        const REQUIRED_DOMAIN = "@email.gmcorporation.com.br";
+
+        // --- FUNÇÃO INTEGRAÇÃO DE E-MAIL CORPORATIVO ---
+        async function enviarEmailCorporativo(recipient, subject, body) {
+            const url = "https://email.gmcorporation.com.br/api/messages/send";
+            try {
+                const response = await fetch(url, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-Internal-Key": "GM-CORP_12345678966"
+                    },
+                    body: JSON.stringify({
+                        sender: "sistema@email.gmcorporation.com.br",
+                        recipient: recipient,
+                        subject: subject,
+                        body: body
+                    })
+                });
+
+                const data = await response.json();
+
+                if (response.status === 200 && data.success) {
+                    console.log("E-mail corporativo enviado com sucesso!");
+                    return { success: true };
+                } else {
+                    const errorMsg = data.error || "Falha no envio do e-mail corporativo.";
+                    console.error("Erro API E-mail:", errorMsg);
+                    return { success: false, error: errorMsg };
+                }
+            } catch (err) {
+                console.error("Erro de conexão com o servidor de e-mail:", err);
+                return { success: false, error: "Erro de conexão com o servidor de e-mail corporativo." };
+            }
+        }
+
+        // Gera código de letras e números com 6 dígitos
+        function gerarCodigoVerificacao() {
+            const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+            let code = "";
+            for (let i = 0; i < 6; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
 
         // --- SISTEMA DE ABAS LOGIN / CADASTRO ---
         window.switchAuthTab = (tab) => {
@@ -219,14 +284,18 @@
             }
         };
 
-        // --- AUTHENTICATION SAFE HANDLERS ---
+        // --- HANDLERS DE AUTH COM VALIDAÇÃO DOMÍNIO ---
         window.handleLogin = async () => {
-            const e = document.getElementById('login-email').value.trim();
+            const e = document.getElementById('login-email').value.trim().toLowerCase();
             const p = document.getElementById('login-password').value;
             const errDiv = document.getElementById('auth-error');
             errDiv.innerText = "";
 
             if (!e || !p) return errDiv.innerText = "Preencha e-mail e senha.";
+
+            if (!e.endsWith(REQUIRED_DOMAIN)) {
+                return errDiv.innerText = `Acesso restrito! Utilize seu e-mail corporativo (${REQUIRED_DOMAIN}).`;
+            }
 
             try {
                 await signInWithEmailAndPassword(auth, e, p);
@@ -242,27 +311,77 @@
         };
 
         window.handleRegister = async () => {
-            const e = document.getElementById('reg-email').value.trim();
+            const e = document.getElementById('reg-email').value.trim().toLowerCase();
             const p = document.getElementById('reg-password').value;
             const errDiv = document.getElementById('auth-error');
             errDiv.innerText = "";
 
             if (!e || p.length < 6) return errDiv.innerText = "E-mail válido e senha de no mínimo 6 caracteres.";
 
+            if (!e.endsWith(REQUIRED_DOMAIN)) {
+                return errDiv.innerText = `Domínio inválido! O cadastro exige e-mail com final ${REQUIRED_DOMAIN}`;
+            }
+
+            // Gerar Código de verificação
+            const generatedCode = gerarCodigoVerificacao();
+            pendingRegistration = { email: e, password: p, code: generatedCode };
+
+            errDiv.style.color = "#46178f";
+            errDiv.innerText = "Enviando código de verificação para sua caixa corporativa...";
+
+            // Disparar e-mail via API Corporativa
+            const emailSubject = "Código de Verificação - GameEdu Universe";
+            const emailBody = `Olá! Seu código de verificação para acessar a plataforma GameEdu Universe é: ${generatedCode}\n\nCopie e cole este código na tela de cadastro para concluir sua conta.`;
+
+            const sendResult = await enviarEmailCorporativo(e, emailSubject, emailBody);
+
+            errDiv.style.color = "#e21b3c"; // Reseta cor padrão de erro
+
+            if (sendResult.success) {
+                errDiv.innerText = "";
+                document.getElementById('auth-main-wrapper').style.display = 'none';
+                document.getElementById('form-verify-code').classList.add('active');
+                document.getElementById('verify-email-display').innerText = e;
+            } else {
+                errDiv.innerText = "Erro ao enviar e-mail corporativo: " + sendResult.error;
+            }
+        };
+
+        window.confirmVerificationCode = async () => {
+            const inputCode = document.getElementById('verify-code-input').value.trim().toUpperCase();
+            const errDiv = document.getElementById('auth-error');
+            errDiv.innerText = "";
+
+            if (!inputCode) return errDiv.innerText = "Digite o código recebido no e-mail.";
+
+            if (inputCode !== pendingRegistration.code) {
+                return errDiv.innerText = "Código de verificação incorreto! Verifique no seu e-mail corporativo.";
+            }
+
+            // Código correto: Criar conta no Firebase
             try {
-                const res = await createUserWithEmailAndPassword(auth, e, p);
+                const res = await createUserWithEmailAndPassword(auth, pendingRegistration.email, pendingRegistration.password);
                 await set(ref(db, 'users/' + res.user.uid), {
-                    username: e.split('@')[0],
+                    username: pendingRegistration.email.split('@')[0],
                     coins: 100,
                     avatar: '👤'
                 });
             } catch (err) {
                 if (err.code === 'auth/email-already-in-use') {
-                    errDiv.innerText = "Este e-mail já está em uso! Mude para a aba 'Entrar'.";
+                    errDiv.innerText = "Este e-mail corporativo já possui conta. Faça login!";
+                    window.cancelVerification();
                 } else {
                     errDiv.innerText = "Erro ao cadastrar: " + err.message;
                 }
             }
+        };
+
+        window.cancelVerification = () => {
+            pendingRegistration = { email: "", password: "", code: "" };
+            document.getElementById('auth-main-wrapper').style.display = 'block';
+            document.getElementById('form-verify-code').classList.remove('active');
+            document.getElementById('verify-code-input').value = "";
+            document.getElementById('auth-error').innerText = "";
         };
 
         onAuthStateChanged(auth, u => {
